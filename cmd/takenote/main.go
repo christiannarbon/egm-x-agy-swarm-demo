@@ -42,7 +42,7 @@ func run(args []string) int {
 		defer f.Close()
 	}
 
-	p := tea.NewProgram(ui.New())
+	p := tea.NewProgram(ui.New(), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "error running takenote: %v\n", err)
 		return 1
