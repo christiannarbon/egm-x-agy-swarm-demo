@@ -2,11 +2,15 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"log"
 	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"takenote/internal/storage"
 	"takenote/internal/ui"
+	"takenote/internal/undo"
 )
 
 const usageText = `takenote — terminal notepad for creating new notes
@@ -40,9 +44,18 @@ func run(args []string) int {
 			return 1
 		}
 		defer f.Close()
+	} else {
+		log.SetOutput(io.Discard)
 	}
 
-	p := tea.NewProgram(ui.New(), tea.WithAltScreen())
+	workDir, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to determine working directory: %v\n", err)
+		return 1
+	}
+
+	model := ui.NewWithDeps(undo.New(100), storage.FileSaver{}, workDir)
+	p := tea.NewProgram(model, tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "error running takenote: %v\n", err)
 		return 1
