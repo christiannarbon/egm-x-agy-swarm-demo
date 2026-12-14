@@ -116,17 +116,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		editorWidth := msg.Width
-		if editorWidth < 1 {
-			editorWidth = 1
-		}
-		editorHeight := msg.Height - 2 // 1-line header + 1-line footer
-		if editorHeight < 1 {
-			editorHeight = 1
-		}
-		m.editor.SetWidth(editorWidth)
-		m.editor.SetHeight(editorHeight)
-		m.filenameInput.Width = editorWidth
+		m.syncLayout()
 		return m, nil
 
 	case tea.KeyMsg:
@@ -160,6 +150,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.promptErr = ""
 				m.filenameInput.Blur()
 				m.editor.Focus()
+				m.syncLayout()
 				log.Printf("mode transition: SAVE -> EDIT (cancelled)")
 				return m, textarea.Blink
 			case tea.KeyEnter:
@@ -244,6 +235,7 @@ func (m Model) handleSaveSubmit() (tea.Model, tea.Cmd) {
 		default:
 			m.promptErr = fmt.Sprintf("Save failed: %v", err)
 		}
+		m.syncLayout()
 		return m, nil
 	}
 
@@ -254,8 +246,35 @@ func (m Model) handleSaveSubmit() (tea.Model, tea.Cmd) {
 	m.status = fmt.Sprintf("Saved to %s", filename)
 	m.filenameInput.Blur()
 	m.editor.Focus()
+	m.syncLayout()
 	log.Printf("saved to %q (undo_depth=%d)", filename, m.undo.Len())
 	return m, textarea.Blink
+}
+
+func (m *Model) syncLayout() {
+	if m.width <= 0 && m.height <= 0 {
+		return
+	}
+	editorWidth := m.width
+	if editorWidth < 1 {
+		editorWidth = 1
+	}
+	footerLines := 1
+	if m.mode == ModeSavePrompt && m.promptErr != "" {
+		footerLines = 2
+	}
+	editorHeight := m.height - 1 - footerLines
+	if editorHeight < 1 {
+		editorHeight = 1
+	}
+	m.editor.SetWidth(editorWidth)
+	m.editor.SetHeight(editorHeight)
+
+	inputWidth := editorWidth - len("Save as: ") - 4
+	if inputWidth < 10 {
+		inputWidth = 10
+	}
+	m.filenameInput.Width = inputWidth
 }
 
 // View implements tea.Model.
@@ -272,7 +291,7 @@ func (m Model) View() string {
 	case ModeSavePrompt:
 		footer = "Save as: " + m.filenameInput.View()
 		if m.promptErr != "" {
-			footer += " | " + m.promptErr
+			footer += "\n" + m.promptErr
 		}
 	default:
 		footer = fmt.Sprintf("Ctrl+S: Save | Ctrl+Z: Undo | Ctrl+Q: Quit | %s", m.mode.String())

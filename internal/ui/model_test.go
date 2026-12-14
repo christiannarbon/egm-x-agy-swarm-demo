@@ -280,3 +280,67 @@ func TestSaveValidNewFilenameWritesFileClearsDirtyAndPreservesUndo(t *testing.T)
 		t.Fatalf("expected empty filename input on subsequent Ctrl+S, got %q", m.filenameInput.Value())
 	}
 }
+
+func TestSavePromptErrorFitsWithin80x24Terminal(t *testing.T) {
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "demo.txt")
+	if err := os.WriteFile(existing, []byte("existing"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewWithDeps(undo.New(100), storage.FileSaver{}, dir)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = updated.(Model)
+	m = typeText(m, "hello")
+
+	cases := []struct {
+		name     string
+		filename string
+		wantErr  string
+	}{
+		{
+			name:     "invalid filename",
+			filename: "../bad.txt",
+			wantErr:  "Invalid filename — use a plain name without path separators",
+		},
+		{
+			name:     "existing file",
+			filename: "demo.txt",
+			wantErr:  "File 'demo.txt' already exists — choose another name",
+		},
+	}
+
+	for _, tc := range cases {
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+		m = updated.(Model)
+		m = typeText(m, tc.filename)
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		m = updated.(Model)
+
+		view := m.View()
+		lines := strings.Split(view, "\n")
+		if len(lines) > 24 {
+			t.Fatalf("%s: expected <= 24 rendered lines, got %d", tc.name, len(lines))
+		}
+
+		foundErr := false
+		for _, line := range lines {
+			if strings.Contains(line, tc.wantErr) {
+				foundErr = true
+				if len([]rune(line)) > 80 {
+					t.Fatalf("%s: error line exceeds 80 columns (%d): %q", tc.name, len([]rune(line)), line)
+				}
+			}
+		}
+		if !foundErr {
+			t.Fatalf("%s: expected error %q in rendered view:\n%s", tc.name, tc.wantErr, view)
+		}
+
+		// Cancel back to editing and confirm editor height returns to 22 (24 - 2).
+		updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		m = updated.(Model)
+		if m.editor.Height() != 22 {
+			t.Fatalf("%s: expected editor height 22 after Esc, got %d", tc.name, m.editor.Height())
+		}
+	}
+}
